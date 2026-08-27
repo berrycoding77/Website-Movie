@@ -41,11 +41,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return (localStorage.getItem(STORAGE_KEY_LANG) as Language) || 'km';
   });
 
+  const MASTER_ADMIN_PHONE = '0977209304';
+
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_USERS);
       if (saved) {
-        return JSON.parse(saved);
+        const parsed: UserProfile[] = JSON.parse(saved);
+        // Ensure master admin is updated with 0977209304
+        const hasMasterAdmin = parsed.some(u => normalizeKhmerPhone(u.phone) === MASTER_ADMIN_PHONE);
+        if (!hasMasterAdmin) {
+          return [INITIAL_ADMIN_USER, ...parsed.filter(u => u.role !== 'admin')];
+        }
+        return parsed.map(u => normalizeKhmerPhone(u.phone) === MASTER_ADMIN_PHONE ? { ...u, role: 'admin' as UserRole } : u);
       }
     } catch (e) {
       console.error(e);
@@ -204,7 +212,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         phone: pendingPhone,
         name: pendingName,
         avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${pendingPhone}`,
-        role: pendingPhone === '012999888' ? 'admin' : 'user',
+        role: (normalizeKhmerPhone(pendingPhone) === MASTER_ADMIN_PHONE || pendingPhone.endsWith('977209304')) ? 'admin' : 'user',
         createdAt: new Date().toISOString(),
         disabled: false
       };

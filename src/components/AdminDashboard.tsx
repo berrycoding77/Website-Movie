@@ -22,6 +22,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useMovies } from '../context/MovieContext';
 import { Movie, MovieType, Category } from '../types';
+import { MediaFileUploader } from './MediaFileUploader';
 
 export const AdminDashboard: React.FC = () => {
   const { user, registeredUsers, toggleUserDisabled, language } = useAuth();
@@ -71,7 +72,9 @@ export const AdminDashboard: React.FC = () => {
   const [catNameEn, setCatNameEn] = useState('');
   const [catSlug, setCatSlug] = useState('');
 
-  if (user?.role !== 'admin') {
+  const isAdminAuthorized = user?.role === 'admin' && (user.phone.replace(/\D/g, '').endsWith('977209304') || user.phone === '0977209304');
+
+  if (!isAdminAuthorized) {
     return (
       <div className="pt-28 pb-16 max-w-xl mx-auto px-4 text-center space-y-4">
         <div className="w-16 h-16 rounded-full bg-red-600/20 text-red-500 flex items-center justify-center mx-auto">
@@ -82,8 +85,8 @@ export const AdminDashboard: React.FC = () => {
         </h2>
         <p className="text-sm text-gray-400">
           {language === 'km'
-            ? 'អ្នកមិនមានសិទ្ធិចូលមើលទំព័រនេះទេ។ សូមចូលប្រើជាមួយគណនី Admin (លេខទូរស័ព្ទ: 012999888)។'
-            : 'Access restricted to system administrators only.'}
+            ? 'អ្នកមិនមានសិទ្ធិចូលមើលទំព័រនេះទេ។ ផ្ទាំងគ្រប់គ្រងនេះសម្រាប់តែ Admin (លេខទូរស័ព្ទ: 0977209304) ប៉ុណ្ណោះ។'
+            : 'Access restricted to system administrator (Phone: 0977209304).'}
         </p>
       </div>
     );
@@ -692,50 +695,51 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-gray-300">Poster URL</label>
-                  <input
-                    type="url"
-                    required
-                    value={poster}
-                    onChange={(e) => setPoster(e.target.value)}
-                    className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-300">Banner URL</label>
-                  <input
-                    type="url"
-                    required
-                    value={banner}
-                    onChange={(e) => setBanner(e.target.value)}
-                    className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white"
-                  />
-                </div>
+              {/* Media File Uploads (From Computer or URL) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-black/30 border border-white/10">
+                <MediaFileUploader
+                  label="រូបភាព Poster"
+                  labelEn="Poster Image"
+                  type="image"
+                  aspectRatio="poster"
+                  required
+                  value={poster}
+                  onChange={(val) => setPoster(val)}
+                  helperText="ជ្រើសរើសរូបភាព Poster ពីកុំព្យូទ័រ (.jpg, .png, .webp)"
+                />
+
+                <MediaFileUploader
+                  label="ផ្ទាំង Banner ខាងលើ"
+                  labelEn="Hero Banner Backdrop"
+                  type="image"
+                  aspectRatio="banner"
+                  required
+                  value={banner}
+                  onChange={(val) => setBanner(val)}
+                  helperText="ជ្រើសរើសរូបភាព Backdrop ពីកុំព្យូទ័រ"
+                />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-gray-300">Video URL (HLS .m3u8 or MP4)</label>
-                  <input
-                    type="text"
-                    required
-                    value={videoUrl}
-                    onChange={(e) => setVideoUrl(e.target.value)}
-                    className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-300">Trailer URL</label>
-                  <input
-                    type="text"
-                    required
-                    value={trailerUrl}
-                    onChange={(e) => setTrailerUrl(e.target.value)}
-                    className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white font-mono"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-black/30 border border-white/10">
+                <MediaFileUploader
+                  label="វីដេអូពេញ (Full Movie Video)"
+                  labelEn="MP4 or HLS .m3u8"
+                  type="video"
+                  required
+                  value={videoUrl}
+                  onChange={(val) => setVideoUrl(val)}
+                  helperText="ផ្ទុកឡើងឯកសារវីដេអូ (.mp4, .mkv, .webm) ពីកុំព្យូទ័រ ឬបញ្ចូលតំណភ្ជាប់ HLS"
+                />
+
+                <MediaFileUploader
+                  label="វីដេអូ Trailer សង្ខេប"
+                  labelEn="Trailer Preview Video"
+                  type="video"
+                  required
+                  value={trailerUrl}
+                  onChange={(val) => setTrailerUrl(val)}
+                  helperText="ផ្ទុកឡើងឯកសារវីដេអូ Trailer ពីកុំព្យូទ័រ"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

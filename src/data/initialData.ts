@@ -280,8 +280,8 @@ export const INITIAL_MOVIES: Movie[] = [
 
 export const INITIAL_ADMIN_USER: UserProfile = {
   uid: 'admin-khmerflix-001',
-  phone: '012999888',
-  name: 'KhmerFlix Admin',
+  phone: '0977209304',
+  name: 'Admin KhmerFlix',
   avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
   role: 'admin',
   createdAt: '2024-01-01T00:00:00.000Z',

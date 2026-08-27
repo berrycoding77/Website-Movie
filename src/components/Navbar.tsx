@@ -102,6 +102,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       ).slice(0, 6)
     : [];
 
+  const isUserAdmin = Boolean(
+    user?.role === 'admin' &&
+    (user.phone.replace(/\D/g, '').endsWith('977209304') || user.phone === '0977209304')
+  );
+
   const navLinks = [
     { id: 'home', labelKh: 'ទំព័រដើម', labelEn: 'Home', view: 'home' as const, category: 'all' },
     { id: 'free', labelKh: 'រឿងភាគ', labelEn: 'Series', view: 'home' as const, category: 'series' },
@@ -163,7 +168,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               );
             })}
 
-            {user?.role === 'admin' && (
+            {isUserAdmin && (
               <button
                 id="nav-admin-dashboard-btn"
                 onClick={() => handleNavigate('admin')}
@@ -374,7 +379,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                   </div>
 
-                  {user.role === 'admin' && (
+                  {isUserAdmin && (
                     <div className="py-1">
                       <button
                         onClick={() => {
@@ -450,7 +455,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           ))}
 
-          {user?.role === 'admin' && (
+          {isUserAdmin && (
             <button
               onClick={() => {
                 handleNavigate('admin');
@@ -461,34 +466,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <ShieldCheck className="w-4 h-4" />
               <span>Admin Dashboard</span>
             </button>
-          )}
-
-          {!user && (
-            <div className="pt-3 border-t border-white/10 flex flex-col gap-2">
-              <div className="text-xs text-gray-400 px-1">
-                {language === 'km' ? 'សាកល្បង Demo ភ្លាមៗ:' : 'Quick Demo Logins:'}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    loginAsDemoUser();
-                    setMobileMenuOpen(false);
-                  }}
-                  className="px-2 py-1.5 bg-white/10 hover:bg-white/20 text-xs rounded text-gray-200 font-medium cursor-pointer"
-                >
-                  👤 Demo User
-                </button>
-                <button
-                  onClick={() => {
-                    loginAsDemoAdmin();
-                    setMobileMenuOpen(false);
-                  }}
-                  className="px-2 py-1.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-xs rounded text-yellow-300 font-medium cursor-pointer"
-                >
-                  🛡️ Demo Admin
-                </button>
-              </div>
-            </div>
           )}
         </div>
       )}

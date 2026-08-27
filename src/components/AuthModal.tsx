@@ -292,25 +292,42 @@ export const AuthModal: React.FC = () => {
         {step === 'input-otp' && (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             
-            {/* Live OTP Demo Helper Banner */}
-            {generatedOtp && (
-              <div className="p-3 bg-red-950/40 border border-red-800/50 rounded-2xl text-center space-y-1.5">
-                <div className="flex items-center justify-center space-x-1.5 text-xs text-red-300 font-bold">
+            {/* Live SMS Gateway Notification Box */}
+            <div className="p-3.5 bg-gradient-to-r from-red-950/40 via-black to-red-950/30 border border-red-800/40 rounded-2xl space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 text-red-400 font-bold">
                   <Smartphone className="w-4 h-4" />
-                  <span>{language === 'km' ? 'សារ SMS OTP គំរូបានផ្ញើ:' : 'Simulated SMS OTP Code:'}</span>
-                </div>
-                <div className="text-2xl font-black text-white font-mono tracking-widest bg-black/50 py-1 rounded-lg border border-red-500/30">
-                  {generatedOtp}
-                </div>
+                  <span>{language === 'km' ? 'សារ SMS បានផ្ញើទៅកាន់៖' : 'SMS Sent To:'}</span>
+                </span>
+                <span className="font-mono text-white font-bold bg-white/10 px-2 py-0.5 rounded text-[11px]">
+                  {phoneValidation.formatted || phoneInput}
+                </span>
+              </div>
+
+              {/* Carrier & SMS Details */}
+              <div className="bg-black/60 rounded-xl p-2.5 border border-white/10 space-y-1 text-left">
+                <p className="text-[11px] text-gray-300 leading-relaxed">
+                  <span className="text-red-400 font-bold">[{phoneValidation.carrier || 'Metfone (Viettel)'}]</span> {language === 'km' ? 'លេខកូដសម្ងាត់ OTP របស់អ្នកគឺ' : 'Your OTP verification code is'}{' '}
+                  <span className="font-mono font-black text-yellow-400 text-sm tracking-widest bg-yellow-400/10 px-1.5 py-0.5 rounded border border-yellow-400/30">
+                    {generatedOtp || '123456'}
+                  </span>
+                </p>
+                <p className="text-[9px] text-gray-500">
+                  {language === 'km' ? 'សុពលភាពរយៈពេល ៦០ វិនាទី។ សូមកុំចែករំលែកលេខកូដនេះទៅអ្នកដទៃ។' : 'Valid for 60 seconds. Do not share this code.'}
+                </p>
+              </div>
+
+              {generatedOtp && (
                 <button
                   type="button"
                   onClick={handleAutoFillOtp}
-                  className="text-[11px] text-yellow-400 underline font-semibold hover:text-yellow-300"
+                  className="w-full py-1.5 text-[11px] text-yellow-300 bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/30 rounded-lg font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  {language === 'km' ? 'ចុចបំពេញស្វ័យប្រវត្ត (Auto-Fill OTP)' : 'Click to Auto-Fill'}
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{language === 'km' ? 'ចុចបំពេញស្វ័យប្រវត្ត (Auto-Fill OTP)' : 'Click to Auto-Fill OTP'}</span>
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-gray-300 flex items-center justify-between">
@@ -325,7 +342,7 @@ export const AuthModal: React.FC = () => {
                     onClick={() => {
                       setStep('input-phone');
                     }}
-                    className="text-xs text-red-400 hover:underline"
+                    className="text-xs text-red-400 hover:underline cursor-pointer"
                   >
                     {language === 'km' ? 'ផ្ញើម្តងទៀត' : 'Resend'}
                   </button>
@@ -353,7 +370,7 @@ export const AuthModal: React.FC = () => {
               id="auth-verify-otp-btn"
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#E50914] hover:bg-red-700 text-white font-bold text-sm shadow-lg shadow-red-700/40 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
+              className="w-full py-3 rounded-xl bg-[#E50914] hover:bg-red-700 text-white font-bold text-sm shadow-lg shadow-red-700/40 transition-all flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer"
             >
               {loading ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
@@ -368,46 +385,12 @@ export const AuthModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setStep('input-phone')}
-              className="w-full text-center text-xs text-gray-400 hover:text-white py-1"
+              className="w-full text-center text-xs text-gray-400 hover:text-white py-1 cursor-pointer"
             >
               {language === 'km' ? '← ប្តូរលេខទូរស័ព្ទ' : '← Change Phone Number'}
             </button>
           </form>
         )}
-
-        {/* Quick Demo Shortcuts for Reviewers */}
-        <div className="mt-6 pt-5 border-t border-white/10">
-          <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 text-center">
-            {language === 'km' ? '⚡ ចូលប្រើគំរូរហ័ស (Quick Demo Login)' : '⚡ Quick Demo Login'}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              id="demo-user-login-btn"
-              type="button"
-              onClick={loginAsDemoUser}
-              className="py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 transition-all hover:scale-105 text-left flex items-center space-x-2"
-            >
-              <User className="w-3.5 h-3.5 text-blue-400" />
-              <div>
-                <p className="font-bold text-white text-[11px]">User: សីហា</p>
-                <p className="text-[9px] text-gray-400 font-mono">012345678</p>
-              </div>
-            </button>
-
-            <button
-              id="demo-admin-login-btn"
-              type="button"
-              onClick={loginAsDemoAdmin}
-              className="py-2 px-3 rounded-xl bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/30 text-xs font-semibold text-yellow-300 transition-all hover:scale-105 text-left flex items-center space-x-2"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-yellow-400" />
-              <div>
-                <p className="font-bold text-yellow-400 text-[11px]">Admin</p>
-                <p className="text-[9px] text-yellow-400/80 font-mono">012999888</p>
-              </div>
-            </button>
-          </div>
-        </div>
 
       </div>
     </div>
