@@ -1,14 +1,17 @@
 /**
  * Cambodian Phone Number Validator & Formatter
- * Complies with Cambodia Telco prefixes (Smart, Cellcard, Metfone, Seatel, Cootel, etc.)
+ * Complies with official Cambodia Telco prefixes (Metfone, Smart, Cellcard, Seatel, CooTel)
  */
 
 export const CAMBODIA_VALID_PREFIXES = [
-  '010', '011', '012', '015', '016', '017',
-  '060', '061', '066', '067', '068', '069',
-  '070', '071', '076', '077', '078',
-  '081', '086', '087', '088', '089',
-  '090', '092', '093', '095', '096', '097', '098', '099'
+  // Metfone (Viettel Cambodia)
+  '097', '088', '071', '066', '067', '068', '090', '031',
+  // Smart Axiata
+  '010', '015', '016', '069', '070', '081', '086', '087', '093', '096', '098',
+  // Cellcard (CamGSM)
+  '011', '012', '014', '017', '061', '076', '077', '078', '079', '085', '089', '092', '095', '099',
+  // Seatel / Others
+  '018', '038'
 ];
 
 export interface ValidationResult {
@@ -23,11 +26,17 @@ export function detectCarrier(prefix: string): string {
   if (['010', '015', '016', '069', '070', '081', '086', '087', '093', '096', '098'].includes(prefix)) {
     return 'Smart Axiata';
   }
-  if (['011', '012', '017', '061', '076', '077', '078', '089', '092', '095', '099'].includes(prefix)) {
+  if (['011', '012', '014', '017', '061', '076', '077', '078', '079', '085', '089', '092', '095', '099'].includes(prefix)) {
     return 'Cellcard (CamGSM)';
   }
-  if (['060', '066', '067', '068', '071', '088', '090', '097'].includes(prefix)) {
+  if (['097', '088', '071', '066', '067', '068', '090', '031'].includes(prefix)) {
     return 'Metfone (Viettel)';
+  }
+  if (prefix === '018') {
+    return 'Seatel (Yes Seatel)';
+  }
+  if (prefix === '038') {
+    return 'CooTel';
   }
   return 'Cambodia Telecom';
 }
@@ -36,9 +45,13 @@ export function detectCarrier(prefix: string): string {
  * Normalizes input string to raw digits with leading zero
  */
 export function normalizeKhmerPhone(rawPhone: string): string {
+  if (!rawPhone) return '';
   let cleaned = rawPhone.replace(/\D/g, '');
   if (cleaned.startsWith('855')) {
     cleaned = '0' + cleaned.substring(3);
+  }
+  if (cleaned && !cleaned.startsWith('0') && cleaned.length >= 8) {
+    cleaned = '0' + cleaned;
   }
   return cleaned;
 }
@@ -58,13 +71,33 @@ export function validateKhmerPhone(input: string): ValidationResult {
 
   const normalized = normalizeKhmerPhone(input);
 
-  // Khmer phone numbers with leading 0 are typically 9 digits (012 xxx xxx) or 10 digits (097 xxxx xxx / 015 xxx xxxx)
-  if (normalized.length < 8 || normalized.length > 10) {
+  // Check if input contains invalid characters
+  const rawLetters = input.replace(/[0-9\s+()-]/g, '');
+  if (rawLetters.length > 0) {
     return {
       isValid: false,
       formatted: normalized,
       international: '',
-      errorMessage: 'លេខទូរស័ព្ទត្រូវតែមាន ៨ ទៅ ៩ ខ្ទង់បន្ទាប់ពីលេខ ០ (Invalid phone number length)'
+      errorMessage: 'លេខទូរស័ព្ទត្រូវតែជាលេខសុទ្ធ (Numbers only, no characters)'
+    };
+  }
+
+  // Khmer phone numbers with leading 0 must be 9 digits (012 xxx xxx) or 10 digits (097 xxx xxxx / 015 xxx xxxx / 096 xxx xxxx)
+  if (normalized.length < 9) {
+    return {
+      isValid: false,
+      formatted: normalized,
+      international: '',
+      errorMessage: 'លេខទូរស័ព្ទខ្លីពេក! លេខកម្ពុជាត្រូវមាន ៩ ឬ ១០ ខ្ទង់ (ឧ. 097 720 9304 ឬ 012 345 678)'
+    };
+  }
+
+  if (normalized.length > 10) {
+    return {
+      isValid: false,
+      formatted: normalized,
+      international: '',
+      errorMessage: 'លេខទូរស័ព្ទវែងហួសកំណត់! លេខកម្ពុជាមិនលើសពី ១០ ខ្ទង់ទេ (Invalid length)'
     };
   }
 
@@ -77,14 +110,14 @@ export function validateKhmerPhone(input: string): ValidationResult {
       isValid: false,
       formatted: normalized,
       international: '',
-      errorMessage: `លេខកូដក្បាល (${prefix}) មិនត្រឹមត្រូវតាមប្រព័ន្ធទូរស័ព្ទកម្ពុជាទេ`
+      errorMessage: `ក្បាលលេខ "${prefix}" មិនមែនជាប្រព័ន្ធទូរស័ព្ទនៅកម្ពុជាទេ (Metfone: 097/088/071, Smart: 010/015/096/098, Cellcard: 012/077/089...)`
     };
   }
 
   const carrier = detectCarrier(prefix);
   const international = `+855${normalized.substring(1)}`;
 
-  // Pretty format: e.g. 012 345 678
+  // Pretty format: e.g. 097 720 9304 or 012 345 678
   let formatted = normalized;
   if (normalized.length === 9) {
     formatted = `${normalized.substring(0, 3)} ${normalized.substring(3, 6)} ${normalized.substring(6)}`;

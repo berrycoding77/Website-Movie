@@ -2,6 +2,17 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Movie, Category, Purchase, FavoriteItem, WatchHistoryItem } from '../types';
 import { INITIAL_MOVIES, INITIAL_CATEGORIES } from '../data/initialData';
 import { useAuth } from './AuthContext';
+import { db } from '../lib/firebase';
+import { 
+  collection, 
+  doc, 
+  setDoc, 
+  updateDoc, 
+  deleteDoc, 
+  onSnapshot, 
+  getDocs, 
+  writeBatch 
+} from 'firebase/firestore';
 import confetti from 'canvas-confetti';
 
 interface MovieContextType {
@@ -37,13 +48,14 @@ interface MovieContextType {
   getWatchProgress: (movieId: string, episodeNumber?: number) => { progress: number; total: number; percentage: number } | null;
   deleteHistoryItem: (id: string) => void;
   // Admin handlers
-  addMovie: (movieData: Omit<Movie, 'id' | 'createdAt'>) => void;
-  updateMovie: (id: string, movieData: Partial<Movie>) => void;
-  deleteMovie: (id: string) => void;
-  addCategory: (catData: Omit<Category, 'id'>) => void;
-  updateCategory: (id: string, catData: Partial<Category>) => void;
-  deleteCategory: (id: string) => void;
-  resetToSampleData: () => void;
+  addMovie: (movieData: Omit<Movie, 'id' | 'createdAt'>) => Promise<void>;
+  updateMovie: (id: string, movieData: Partial<Movie>) => Promise<void>;
+  deleteMovie: (id: string) => Promise<void>;
+  addCategory: (catData: Omit<Category, 'id'>) => Promise<void>;
+  updateCategory: (id: string, catData: Partial<Category>) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
+  resetToSampleData: () => Promise<void>;
+  isSyncing: boolean;
 }
 
 const MovieContext = createContext<MovieContextType | undefined>(undefined);
@@ -56,6 +68,7 @@ const STORAGE_KEY_HISTORY = 'khmerflix_history';
 
 export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, triggerGuestPrompt, setAuthModalOpen, setAuthModalMode } = useAuth();
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const [movies, setMovies] = useState<Movie[]>(() => {
     try {
@@ -84,21 +97,7 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error(e);
     }
-    // Seed initial mock purchase for demo user
-    return [
-      {
-        id: 'pur-seed-01',
-        userId: 'user-khmer-002',
-        movieId: 'mov-1',
-        amount: 2.99,
-        purchaseDate: '2024-02-20T14:30:00.000Z',
-        status: 'completed',
-        paymentMethod: 'KHQR Bakong',
-        movieTitleKh: 'ព្រលឹងប្រាសាទអង្គរ',
-        movieTitleEn: 'Soul of Angkor',
-        poster: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&auto=format&fit=crop&q=80'
-      }
-    ];
+    return [];
   });
 
   const [favorites, setFavorites] = useState<FavoriteItem[]>(() => {
@@ -108,10 +107,7 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error(e);
     }
-    return [
-      { id: 'fav-1', userId: 'user-khmer-002', movieId: 'mov-1', addedAt: '2024-02-20T00:00:00.000Z' },
-      { id: 'fav-2', userId: 'user-khmer-002', movieId: 'mov-2', addedAt: '2024-02-21T00:00:00.000Z' }
-    ];
+    return [];
   });
 
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => {
@@ -121,17 +117,7 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error(e);
     }
-    return [
-      {
-        id: 'wh-1',
-        userId: 'user-khmer-002',
-        movieId: 'mov-2',
-        lastWatchedAt: '2024-03-01T18:00:00.000Z',
-        progressSeconds: 1420,
-        totalSeconds: 6900,
-        episodeNumber: 1
-      }
-    ];
+    return [];
   });
 
   // Modal and Navigation States
@@ -143,35 +129,106 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedType, setSelectedType] = useState<'ALL' | 'FREE' | 'PREMIUM'>('ALL');
 
-  // Filtered movies calculation
-  const filteredMovies = movies.filter(m => {
-    // Search query filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      const matchKh = m.titleKh.toLowerCase().includes(q);
-      const matchEn = m.titleEn.toLowerCase().includes(q);
-      const matchGenre = m.genres.some(g => g.toLowerCase().includes(q));
-      const matchCast = m.cast.some(c => c.toLowerCase().includes(q));
-      if (!matchKh && !matchEn && !matchGenre && !matchCast) return false;
+  // Sync Movies from Cloud Firestore
+  useEffect(() => {
+    try {
+      const moviesCol = collection(db, 'movies');
+      const unsubscribe = onSnapshot(moviesCol, async (snapshot) => {
+        if (snapshot.empty) {
+          // Auto-seed initial movies library to Cloud Firestore
+          setIsSyncing(true);
+          try {
+            const batch = writeBatch(db);
+            INITIAL_MOVIES.forEach(movie => {
+              const docRef = doc(db, 'movies', movie.id);
+              batch.set(docRef, movie);
+            });
+            await batch.commit();
+          } catch (seedErr) {
+            console.error('Error seeding initial movies to Firestore:', seedErr);
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          const loadedMovies: Movie[] = [];
+          snapshot.forEach(docSnap => {
+            loadedMovies.push({
+              ...(docSnap.data() as Movie),
+              id: docSnap.id
+            });
+          });
+          setMovies(loadedMovies);
+        }
+      }, (error) => {
+        console.warn('Movies snapshot error, using local state:', error);
+      });
+
+      return () => unsubscribe();
+    } catch (err) {
+      console.warn('Firestore movies listener initialization warning:', err);
     }
+  }, []);
 
-    // Category filter
-    if (selectedCategory !== 'all') {
-      const catMatch = m.category.toLowerCase() === selectedCategory.toLowerCase() ||
-        m.country.toLowerCase() === selectedCategory.toLowerCase() ||
-        m.genres.some(g => g.toLowerCase() === selectedCategory.toLowerCase());
-      if (!catMatch) return false;
+  // Sync Categories from Cloud Firestore
+  useEffect(() => {
+    try {
+      const catCol = collection(db, 'categories');
+      const unsubscribe = onSnapshot(catCol, async (snapshot) => {
+        if (snapshot.empty) {
+          try {
+            const batch = writeBatch(db);
+            INITIAL_CATEGORIES.forEach(cat => {
+              const docRef = doc(db, 'categories', cat.id);
+              batch.set(docRef, cat);
+            });
+            await batch.commit();
+          } catch (e) {
+            console.error('Error seeding categories to Firestore:', e);
+          }
+        } else {
+          const loadedCats: Category[] = [];
+          snapshot.forEach(docSnap => {
+            loadedCats.push({
+              ...(docSnap.data() as Category),
+              id: docSnap.id
+            });
+          });
+          setCategories(loadedCats);
+        }
+      }, (err) => {
+        console.warn('Categories snapshot notice:', err);
+      });
+
+      return () => unsubscribe();
+    } catch (e) {
+      console.warn('Firestore categories warning:', e);
     }
+  }, []);
 
-    // Type filter
-    if (selectedType !== 'ALL') {
-      if (m.type !== selectedType) return false;
+  // Sync Purchases from Cloud Firestore
+  useEffect(() => {
+    try {
+      const purCol = collection(db, 'purchases');
+      const unsubscribe = onSnapshot(purCol, (snapshot) => {
+        const loaded: Purchase[] = [];
+        snapshot.forEach(docSnap => {
+          loaded.push({
+            ...(docSnap.data() as Purchase),
+            id: docSnap.id
+          });
+        });
+        setPurchases(loaded);
+      }, (err) => {
+        console.warn('Purchases snapshot notice:', err);
+      });
+
+      return () => unsubscribe();
+    } catch (e) {
+      console.warn('Firestore purchases warning:', e);
     }
+  }, []);
 
-    return true;
-  });
-
-  // Persist storage
+  // Persist storage backups
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_MOVIES, JSON.stringify(movies));
   }, [movies]);
@@ -192,10 +249,38 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(watchHistory));
   }, [watchHistory]);
 
+  // Filtered movies calculation
+  const filteredMovies = movies.filter(m => {
+    // Search query filter
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const matchKh = m.titleKh?.toLowerCase().includes(q);
+      const matchEn = m.titleEn?.toLowerCase().includes(q);
+      const matchGenre = m.genres?.some(g => g.toLowerCase().includes(q));
+      const matchCast = m.cast?.some(c => c.toLowerCase().includes(q));
+      if (!matchKh && !matchEn && !matchGenre && !matchCast) return false;
+    }
+
+    // Category filter
+    if (selectedCategory !== 'all') {
+      const catMatch = m.category?.toLowerCase() === selectedCategory.toLowerCase() ||
+        m.country?.toLowerCase() === selectedCategory.toLowerCase() ||
+        m.genres?.some(g => g.toLowerCase() === selectedCategory.toLowerCase());
+      if (!catMatch) return false;
+    }
+
+    // Type filter
+    if (selectedType !== 'ALL') {
+      if (m.type !== selectedType) return false;
+    }
+
+    return true;
+  });
+
   const hasPurchased = (movieId: string): boolean => {
     if (!user) return false;
     if (user.role === 'admin') return true; // Admins have full access
-    return purchases.some(p => p.userId === user.uid && p.movieId === movieId && p.status === 'completed');
+    return purchases.some(p => (p.userId === user.uid || (p as any).userPhone === user.phone) && p.movieId === movieId && p.status === 'completed');
   };
 
   const canWatchMovie = (movie: Movie): { allowed: boolean; reason?: string } => {
@@ -228,7 +313,7 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSelectedMovie(null);
   };
 
-  const openPlayer = (movie: Movie, episodeIndex = 0) => {
+  const openPlayer = async (movie: Movie, episodeIndex = 0) => {
     const check = canWatchMovie(movie);
     if (!check.allowed) {
       if (!user) {
@@ -242,10 +327,17 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     setActiveEpisodeIndex(episodeIndex);
     setActivePlayingMovie(movie);
-    // Increase view count
+
+    // Increase view count in Cloud Firestore
+    const newViews = (movie.views || 0) + 1;
     setMovies(prev =>
-      prev.map(m => (m.id === movie.id ? { ...m, views: (m.views || 0) + 1 } : m))
+      prev.map(m => (m.id === movie.id ? { ...m, views: newViews } : m))
     );
+    try {
+      await updateDoc(doc(db, 'movies', movie.id), { views: newViews });
+    } catch (e) {
+      console.warn('View count update error:', e);
+    }
   };
 
   const closePlayer = () => {
@@ -281,8 +373,9 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: true, message: 'អ្នកបានទិញភាពយន្តនេះរួចហើយ!' };
     }
 
+    const purchaseId = `pur-${Date.now()}`;
     const newPurchase: Purchase = {
-      id: `pur-${Date.now()}`,
+      id: purchaseId,
       userId: user.uid,
       movieId: movie.id,
       amount: movie.price,
@@ -295,6 +388,16 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setPurchases(prev => [newPurchase, ...prev]);
+
+    // Save to Cloud Firestore
+    try {
+      await setDoc(doc(db, 'purchases', purchaseId), {
+        ...newPurchase,
+        userPhone: user.phone
+      });
+    } catch (err) {
+      console.error('Error recording purchase in Firestore:', err);
+    }
 
     // Celebrate with confetti
     try {
@@ -344,29 +447,35 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return favorites.some(f => f.userId === user.uid && f.movieId === movieId);
   };
 
-  const updateWatchProgress = (
+  const updateWatchProgress = async (
     movieId: string,
     progressSeconds: number,
     totalSeconds: number,
     episodeNumber = 1
   ) => {
-    if (!user) return; // Only logged in users store server/persisted history
+    if (!user) return;
+
+    const historyId = `wh-${user.uid}-${movieId}`;
+    const historyItem: WatchHistoryItem = {
+      id: historyId,
+      userId: user.uid,
+      movieId,
+      lastWatchedAt: new Date().toISOString(),
+      progressSeconds,
+      totalSeconds,
+      episodeNumber
+    };
 
     setWatchHistory(prev => {
       const filtered = prev.filter(h => !(h.userId === user.uid && h.movieId === movieId));
-      return [
-        {
-          id: `wh-${Date.now()}`,
-          userId: user.uid,
-          movieId,
-          lastWatchedAt: new Date().toISOString(),
-          progressSeconds,
-          totalSeconds,
-          episodeNumber
-        },
-        ...filtered
-      ];
+      return [historyItem, ...filtered];
     });
+
+    try {
+      await setDoc(doc(db, 'watchHistory', historyId), historyItem);
+    } catch (e) {
+      // local fallback
+    }
   };
 
   const getWatchProgress = (movieId: string, episodeNumber = 1) => {
@@ -383,60 +492,116 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
-  const deleteHistoryItem = (id: string) => {
+  const deleteHistoryItem = async (id: string) => {
     setWatchHistory(prev => prev.filter(h => h.id !== id));
+    try {
+      await deleteDoc(doc(db, 'watchHistory', id));
+    } catch (e) {
+      // ignore
+    }
   };
 
-  // Admin Actions
-  const addMovie = (movieData: Omit<Movie, 'id' | 'createdAt'>) => {
+  // Admin Actions with Cloud Firestore Real-time Sync
+  const addMovie = async (movieData: Omit<Movie, 'id' | 'createdAt'>) => {
+    const movieId = `mov-${Date.now()}`;
     const newMovie: Movie = {
       ...movieData,
-      id: `mov-${Date.now()}`,
+      id: movieId,
       createdAt: new Date().toISOString(),
       views: 0
     };
     setMovies(prev => [newMovie, ...prev]);
+
+    try {
+      await setDoc(doc(db, 'movies', movieId), newMovie);
+    } catch (err) {
+      console.error('Error saving movie to Firestore:', err);
+    }
   };
 
-  const updateMovie = (id: string, movieData: Partial<Movie>) => {
+  const updateMovie = async (id: string, movieData: Partial<Movie>) => {
     setMovies(prev =>
       prev.map(m => (m.id === id ? { ...m, ...movieData } : m))
     );
     if (selectedMovie?.id === id) {
       setSelectedMovie(prev => (prev ? { ...prev, ...movieData } : null));
     }
+
+    try {
+      await updateDoc(doc(db, 'movies', id), movieData);
+    } catch (err) {
+      console.error('Error updating movie in Firestore:', err);
+    }
   };
 
-  const deleteMovie = (id: string) => {
+  const deleteMovie = async (id: string) => {
     setMovies(prev => prev.filter(m => m.id !== id));
     if (selectedMovie?.id === id) {
       setSelectedMovie(null);
     }
+
+    try {
+      await deleteDoc(doc(db, 'movies', id));
+    } catch (err) {
+      console.error('Error deleting movie from Firestore:', err);
+    }
   };
 
-  const addCategory = (catData: Omit<Category, 'id'>) => {
+  const addCategory = async (catData: Omit<Category, 'id'>) => {
+    const catId = `cat-${Date.now()}`;
     const newCat: Category = {
       ...catData,
-      id: `cat-${Date.now()}`
+      id: catId
     };
     setCategories(prev => [...prev, newCat]);
+
+    try {
+      await setDoc(doc(db, 'categories', catId), newCat);
+    } catch (err) {
+      console.error('Error saving category to Firestore:', err);
+    }
   };
 
-  const updateCategory = (id: string, catData: Partial<Category>) => {
+  const updateCategory = async (id: string, catData: Partial<Category>) => {
     setCategories(prev =>
       prev.map(c => (c.id === id ? { ...c, ...catData } : c))
     );
+
+    try {
+      await updateDoc(doc(db, 'categories', id), catData);
+    } catch (err) {
+      console.error('Error updating category in Firestore:', err);
+    }
   };
 
-  const deleteCategory = (id: string) => {
+  const deleteCategory = async (id: string) => {
     setCategories(prev => prev.filter(c => c.id !== id));
+
+    try {
+      await deleteDoc(doc(db, 'categories', id));
+    } catch (err) {
+      console.error('Error deleting category from Firestore:', err);
+    }
   };
 
-  const resetToSampleData = () => {
+  const resetToSampleData = async () => {
     setMovies(INITIAL_MOVIES);
     setCategories(INITIAL_CATEGORIES);
     localStorage.removeItem(STORAGE_KEY_MOVIES);
     localStorage.removeItem(STORAGE_KEY_CATEGORIES);
+
+    try {
+      const batch = writeBatch(db);
+      INITIAL_MOVIES.forEach(movie => {
+        batch.set(doc(db, 'movies', movie.id), movie);
+      });
+      INITIAL_CATEGORIES.forEach(cat => {
+        batch.set(doc(db, 'categories', cat.id), cat);
+      });
+      await batch.commit();
+    } catch (e) {
+      console.error('Error resetting Firestore to sample data:', e);
+    }
   };
 
   return (
@@ -479,7 +644,8 @@ export const MovieProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addCategory,
         updateCategory,
         deleteCategory,
-        resetToSampleData
+        resetToSampleData,
+        isSyncing
       }}
     >
       {children}

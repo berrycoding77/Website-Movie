@@ -1,0 +1,77 @@
+{
+  "version": "1.0",
+  "entities": {
+    "movies": {
+      "collection": "movies",
+      "fields": {
+        "titleKh": "string",
+        "titleEn": "string",
+        "descriptionKh": "string",
+        "descriptionEn": "string",
+        "poster": "string",
+        "banner": "string",
+        "type": "string",
+        "price": "number",
+        "rating": "number",
+        "releaseYear": "number",
+        "duration": "string",
+        "genreIds": "array",
+        "country": "string",
+        "videoUrl": "string",
+        "trailerUrl": "string",
+        "views": "number",
+        "isTrending": "boolean",
+        "isFeatured": "boolean",
+        "createdAt": "string",
+        "updatedAt": "string"
+      }
+    },
+    "categories": {
+      "collection": "categories",
+      "fields": {
+        "nameKh": "string",
+        "nameEn": "string",
+        "slug": "string"
+      }
+    },
+    "users": {
+      "collection": "users",
+      "fields": {
+        "uid": "string",
+        "phone": "string",
+        "name": "string",
+        "avatar": "string",
+        "role": "string",
+        "createdAt": "string",
+        "disabled": "boolean"
+      }
+    },
+    "purchases": {
+      "collection": "purchases",
+      "fields": {
+        "userId": "string",
+        "userPhone": "string",
+        "movieId": "string",
+        "movieTitleKh": "string",
+        "movieTitleEn": "string",
+        "amount": "number",
+        "currency": "string",
+        "paymentMethod": "string",
+        "transactionRef": "string",
+        "status": "string",
+        "createdAt": "string"
+      }
+    },
+    "watchHistory": {
+      "collection": "watchHistory",
+      "fields": {
+        "userId": "string",
+        "movieId": "string",
+        "episodeId": "string",
+        "progressSeconds": "number",
+        "totalSeconds": "number",
+        "lastWatchedAt": "string"
+      }
+    }
+  }
+}
