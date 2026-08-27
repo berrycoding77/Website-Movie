@@ -1,0 +1,6 @@
+{
+  "name": "KhmerFlix - Movie Streaming",
+  "description": "Professional Khmer & English Movie Streaming Platform with Free and Premium movies, Cambodia Phone Auth OTP, Video Player (HLS/MP4), and Admin Dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
