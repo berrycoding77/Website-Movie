@@ -54,12 +54,14 @@ export interface Purchase {
 
 export interface UserProfile {
   uid: string;
-  phone: string;
+  phone?: string;
+  email?: string;
   name: string;
   avatar: string;
   role: UserRole;
   createdAt: string;
   disabled?: boolean;
+  loginProvider?: 'google' | 'phone';
 }
 
 export interface WatchHistoryItem {

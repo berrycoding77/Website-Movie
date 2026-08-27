@@ -3,17 +3,17 @@ import {
   X, 
   Phone, 
   KeyRound, 
-  ShieldCheck, 
   User, 
   Sparkles, 
   CheckCircle2, 
   AlertCircle, 
   ArrowRight,
   RefreshCw,
-  Smartphone
+  Smartphone,
+  ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { validateKhmerPhone, CAMBODIA_VALID_PREFIXES } from '../lib/khmerPhoneValidator';
+import { validateKhmerPhone } from '../lib/khmerPhoneValidator';
 
 export const AuthModal: React.FC = () => {
   const { 
@@ -22,13 +22,13 @@ export const AuthModal: React.FC = () => {
     authModalMode, 
     setAuthModalMode,
     language,
+    loginWithGoogle,
     sendOtpForRegister,
     sendOtpForLogin,
     verifyOtpAndComplete,
     generatedOtp,
     otpCountdown,
-    loginAsDemoAdmin,
-    loginAsDemoUser
+    isGoogleLoading
   } = useAuth();
 
   const [phoneInput, setPhoneInput] = useState('');
@@ -42,6 +42,17 @@ export const AuthModal: React.FC = () => {
   if (!authModalOpen) return null;
 
   const phoneValidation = validateKhmerPhone(phoneInput);
+
+  const handleGoogleSignIn = async () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    const res = await loginWithGoogle();
+    if (res.success) {
+      setSuccessMessage(res.message);
+    } else {
+      setErrorMessage(res.message);
+    }
+  };
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,7 +140,7 @@ export const AuthModal: React.FC = () => {
       <div
         id="auth-modal-card"
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md bg-[#0e0e0e] border border-white/10 rounded-2xl shadow-2xl overflow-hidden p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200"
+        className="relative w-full max-w-md bg-[#0e0e0e] border border-white/10 rounded-3xl shadow-2xl overflow-hidden p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200"
       >
         {/* Close Button */}
         <button
@@ -142,58 +153,22 @@ export const AuthModal: React.FC = () => {
 
         {/* Brand Header */}
         <div className="text-center space-y-2 mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#E50914] text-white font-extrabold text-2xl shadow-lg shadow-red-900/40 red-glow">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#E50914] text-white font-extrabold text-2xl shadow-lg shadow-red-900/40 red-glow">
             K
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
             {step === 'input-phone'
               ? authModalMode === 'register'
-                ? (language === 'km' ? 'ចុះឈ្មោះគណនីថ្មី' : 'Create Account')
+                ? (language === 'km' ? 'ចុះឈ្មោះគណនី KhmerFlix' : 'Create Account')
                 : (language === 'km' ? 'ចូលប្រើប្រាស់ KhmerFlix' : 'Sign In to KhmerFlix')
               : (language === 'km' ? 'ផ្ទៀងផ្ទាត់លេខកូដ OTP' : 'Verify OTP Code')}
           </h2>
           <p className="text-xs text-gray-400">
             {language === 'km'
-              ? 'ប្រើលេខទូរស័ព្ទកម្ពុជា (+855) របស់អ្នកដើម្បីចូលទស្សនា'
-              : 'Use your Cambodian phone number (+855) to continue'}
+              ? 'ចូលរួមទស្សនាភាពយន្ត និងរឿងភាគគុណភាព 4K'
+              : 'Stream blockbuster movies & drama series in 4K'}
           </p>
         </div>
-
-        {/* Tab switch between Login & Register (only in phone step) */}
-        {step === 'input-phone' && (
-          <div className="grid grid-cols-2 gap-1 p-1 glass rounded-xl mb-6">
-            <button
-              id="auth-tab-login-btn"
-              type="button"
-              onClick={() => {
-                setAuthModalMode('login');
-                setErrorMessage(null);
-              }}
-              className={`py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
-                authModalMode === 'login'
-                  ? 'bg-[#E50914] text-white shadow-md red-glow'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              {language === 'km' ? 'ចូលប្រើ (Login)' : 'Sign In'}
-            </button>
-            <button
-              id="auth-tab-register-btn"
-              type="button"
-              onClick={() => {
-                setAuthModalMode('register');
-                setErrorMessage(null);
-              }}
-              className={`py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
-                authModalMode === 'register'
-                  ? 'bg-[#E50914] text-white shadow-md red-glow'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              {language === 'km' ? 'ចុះឈ្មោះ (Register)' : 'Register'}
-            </button>
-          </div>
-        )}
 
         {/* Error / Success Notifications */}
         {errorMessage && (
@@ -210,101 +185,178 @@ export const AuthModal: React.FC = () => {
           </div>
         )}
 
-        {/* Step 1: Input Phone Form */}
         {step === 'input-phone' && (
-          <form onSubmit={handleSendOtp} className="space-y-4">
-            
-            {/* If Register: Name input */}
-            {authModalMode === 'register' && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-gray-300">
-                  {language === 'km' ? 'ឈ្មោះរបស់អ្នក (User Name)' : 'Full Name'}
+          <div className="space-y-4">
+            {/* Primary Google Sign-In Button */}
+            <button
+              id="auth-google-signin-btn"
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isGoogleLoading}
+              className="w-full py-3.5 px-4 bg-white hover:bg-gray-100 text-gray-900 font-bold text-sm rounded-2xl shadow-lg transition-all flex items-center justify-center gap-3 cursor-pointer hover:scale-[1.02] active:scale-95 disabled:opacity-50"
+            >
+              {isGoogleLoading ? (
+                <RefreshCw className="w-5 h-5 text-gray-700 animate-spin" />
+              ) : (
+                <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                  />
+                </svg>
+              )}
+              <span>
+                {language === 'km'
+                  ? 'បន្តជាមួយ Google (Continue with Google)'
+                  : 'Continue with Google'}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 justify-center text-[11px] text-gray-400">
+              <ShieldCheck className="w-3.5 h-3.5 text-green-400" />
+              <span>
+                {language === 'km'
+                  ? 'មិនគិតថ្លៃ ១០០% និងមានសុវត្ថិភាពខ្ពស់'
+                  : '100% Free, Instant & Secure OAuth'}
+              </span>
+            </div>
+
+            {/* Divider */}
+            <div className="relative py-2 flex items-center justify-center">
+              <div className="w-full border-t border-white/10"></div>
+              <span className="absolute px-3 bg-[#0e0e0e] text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                {language === 'km' ? 'ឬ តាមលេខទូរស័ព្ទកម្ពុជា' : 'Or via Cambodian Phone'}
+              </span>
+            </div>
+
+            {/* Tab switch between Login & Register */}
+            <div className="grid grid-cols-2 gap-1 p-1 glass rounded-xl">
+              <button
+                id="auth-tab-login-btn"
+                type="button"
+                onClick={() => {
+                  setAuthModalMode('login');
+                  setErrorMessage(null);
+                }}
+                className={`py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
+                  authModalMode === 'login'
+                    ? 'bg-[#E50914] text-white shadow-md red-glow'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {language === 'km' ? 'ចូលប្រើ (Login)' : 'Sign In'}
+              </button>
+              <button
+                id="auth-tab-register-btn"
+                type="button"
+                onClick={() => {
+                  setAuthModalMode('register');
+                  setErrorMessage(null);
+                }}
+                className={`py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
+                  authModalMode === 'register'
+                    ? 'bg-[#E50914] text-white shadow-md red-glow'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {language === 'km' ? 'ចុះឈ្មោះ (Register)' : 'Register'}
+              </button>
+            </div>
+
+            {/* Phone Form */}
+            <form onSubmit={handleSendOtp} className="space-y-3.5">
+              {authModalMode === 'register' && (
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-gray-300">
+                    {language === 'km' ? 'ឈ្មោះរបស់អ្នក (User Name)' : 'Full Name'}
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder={language === 'km' ? 'ឧ. សុខ ពិសិដ្ឋ' : 'e.g. Sok Piseth'}
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-red-500 transition-colors"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-gray-300 flex items-center justify-between">
+                  <span>{language === 'km' ? 'លេខទូរស័ព្ទ (+855)' : 'Cambodian Phone (+855)'}</span>
+                  {phoneValidation.isValid && (
+                    <span className="text-[10px] text-green-400 font-bold">
+                      ✓ {phoneValidation.carrier}
+                    </span>
+                  )}
                 </label>
+
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                    <User className="w-4 h-4" />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 font-mono text-xs">
+                    🇰🇭 +855
                   </div>
                   <input
-                    type="text"
+                    id="auth-phone-input"
+                    type="tel"
                     required
-                    placeholder={language === 'km' ? 'ឧ. សុខ ពិសិដ្ឋ' : 'e.g. Sok Piseth'}
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-red-500 transition-colors"
+                    placeholder="012 345 678"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    className="w-full pl-20 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-red-500 transition-colors font-mono tracking-wider"
                   />
                 </div>
               </div>
-            )}
 
-            {/* Phone Number Input */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-gray-300 flex items-center justify-between">
-                <span>{language === 'km' ? 'លេខទូរស័ព្ទ (+855)' : 'Cambodian Phone (+855)'}</span>
-                {phoneValidation.isValid && (
-                  <span className="text-[10px] text-green-400 font-bold">
-                    ✓ {phoneValidation.carrier}
-                  </span>
+              <button
+                id="auth-submit-phone-btn"
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-xs transition-all flex items-center justify-center space-x-2 disabled:opacity-50 cursor-pointer"
+              >
+                {loading ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <span>{language === 'km' ? 'ផ្ទៀងផ្ទាត់តាមលេខទូរស័ព្ទ' : 'Continue with Phone'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
                 )}
-              </label>
-
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 font-mono text-xs">
-                  🇰🇭 +855
-                </div>
-                <input
-                  id="auth-phone-input"
-                  type="tel"
-                  required
-                  placeholder="012 345 678"
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  className="w-full pl-20 pr-3 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-red-500 transition-colors font-mono tracking-wider"
-                />
-              </div>
-
-              <p className="text-[11px] text-gray-400">
-                {language === 'km'
-                  ? 'គាំទ្រក្បាលលេខ៖ 010, 012, 015, 016, 060, 069, 070, 077, 088, 097...'
-                  : 'Valid prefixes: 010, 012, 015, 016, 060, 069, 070, 077, 088, 097...'}
-              </p>
-            </div>
-
-            {/* Submit Button */}
-            <button
-              id="auth-submit-phone-btn"
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#E50914] hover:bg-red-700 text-white font-bold text-sm shadow-lg shadow-red-700/40 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
-            >
-              {loading ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  <span>{language === 'km' ? 'ផ្ញើលេខកូដ OTP' : 'Send 6-Digit OTP'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
+              </button>
+            </form>
+          </div>
         )}
 
         {/* Step 2: Input 6-Digit OTP */}
         {step === 'input-otp' && (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
-            
-            {/* Live SMS Gateway Notification Box */}
             <div className="p-3.5 bg-gradient-to-r from-red-950/40 via-black to-red-950/30 border border-red-800/40 rounded-2xl space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 text-red-400 font-bold">
                   <Smartphone className="w-4 h-4" />
-                  <span>{language === 'km' ? 'សារ SMS បានផ្ញើទៅកាន់៖' : 'SMS Sent To:'}</span>
+                  <span>{language === 'km' ? 'លេខទូរស័ព្ទ៖' : 'Phone:'}</span>
                 </span>
                 <span className="font-mono text-white font-bold bg-white/10 px-2 py-0.5 rounded text-[11px]">
                   {phoneValidation.formatted || phoneInput}
                 </span>
               </div>
 
-              {/* Carrier & SMS Details */}
               <div className="bg-black/60 rounded-xl p-2.5 border border-white/10 space-y-1 text-left">
                 <p className="text-[11px] text-gray-300 leading-relaxed">
                   <span className="text-red-400 font-bold">[{phoneValidation.carrier || 'Metfone (Viettel)'}]</span> {language === 'km' ? 'លេខកូដសម្ងាត់ OTP របស់អ្នកគឺ' : 'Your OTP verification code is'}{' '}

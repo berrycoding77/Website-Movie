@@ -325,7 +325,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-bold text-white truncate">{user.name}</p>
-                        <p className="text-xs text-red-400 font-mono">{user.phone}</p>
+                        <p className="text-xs text-red-400 font-mono truncate">{user.email || user.phone}</p>
                         <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.2 rounded bg-white/10 text-gray-300 font-medium">
                           {user.role === 'admin' ? '🛡️ Administrator' : '👤 Member'}
                         </span>

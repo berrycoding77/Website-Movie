@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { 
   User, 
   Phone, 
+  Mail,
   Calendar, 
   ShoppingBag, 
   Heart, 
@@ -130,10 +131,17 @@ export const UserProfileView: React.FC = () => {
                   {user.name}
                 </h1>
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 mt-1 text-xs text-gray-400">
-                  <span className="flex items-center text-[#E50914] font-mono font-semibold">
-                    <Phone className="w-3.5 h-3.5 mr-1" />
-                    +855 {user.phone}
-                  </span>
+                  {user.email ? (
+                    <span className="flex items-center text-blue-400 font-medium">
+                      <Mail className="w-3.5 h-3.5 mr-1 text-blue-400" />
+                      {user.email}
+                    </span>
+                  ) : (
+                    <span className="flex items-center text-[#E50914] font-mono font-semibold">
+                      <Phone className="w-3.5 h-3.5 mr-1" />
+                      +855 {user.phone}
+                    </span>
+                  )}
                   <span className="flex items-center">
                     <Calendar className="w-3.5 h-3.5 mr-1 text-gray-500" />
                     {language === 'km' ? 'សមាជិកតាំងពី' : 'Member since'} {formatDate(user.createdAt)}

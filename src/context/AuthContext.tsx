@@ -2,8 +2,12 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserProfile, UserRole, Language } from '../types';
 import { validateKhmerPhone, normalizeKhmerPhone } from '../lib/khmerPhoneValidator';
 import { INITIAL_ADMIN_USER } from '../data/initialData';
-import { db } from '../lib/firebase';
-import { collection, doc, setDoc, updateDoc, onSnapshot, getDocs } from 'firebase/firestore';
+import { db, auth, googleProvider } from '../lib/firebase';
+import { collection, doc, setDoc, updateDoc, onSnapshot, getDoc } from 'firebase/firestore';
+import { signInWithPopup, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+
+export const MASTER_ADMIN_PHONE = '0977209304';
+export const MASTER_ADMIN_EMAIL = 'berrycoding77@gmail.com';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -17,6 +21,7 @@ interface AuthContextType {
   sendOtpForRegister: (phone: string, name?: string) => Promise<{ success: boolean; message: string }>;
   sendOtpForLogin: (phone: string) => Promise<{ success: boolean; message: string }>;
   verifyOtpAndComplete: (otp: string) => Promise<{ success: boolean; message: string }>;
+  loginWithGoogle: () => Promise<{ success: boolean; message: string }>;
   loginAsGuest: () => void;
   loginAsDemoAdmin: () => void;
   loginAsDemoUser: () => void;
@@ -31,6 +36,7 @@ interface AuthContextType {
   triggerGuestPrompt: (msg?: string) => void;
   dismissGuestPrompt: () => void;
   isCloudConnected: boolean;
+  isGoogleLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -39,25 +45,30 @@ const STORAGE_KEY_USER = 'khmerflix_auth_user';
 const STORAGE_KEY_USERS = 'khmerflix_registered_users';
 const STORAGE_KEY_LANG = 'khmerflix_lang';
 
-export const MASTER_ADMIN_PHONE = '0977209304';
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>(() => {
     return (localStorage.getItem(STORAGE_KEY_LANG) as Language) || 'km';
   });
 
   const [isCloudConnected, setIsCloudConnected] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_USERS);
       if (saved) {
         const parsed: UserProfile[] = JSON.parse(saved);
-        const hasMasterAdmin = parsed.some(u => normalizeKhmerPhone(u.phone) === MASTER_ADMIN_PHONE);
+        const hasMasterAdmin = parsed.some(
+          u => normalizeKhmerPhone(u.phone || '') === MASTER_ADMIN_PHONE || u.email?.toLowerCase() === MASTER_ADMIN_EMAIL
+        );
         if (!hasMasterAdmin) {
           return [INITIAL_ADMIN_USER, ...parsed.filter(u => u.role !== 'admin')];
         }
-        return parsed.map(u => normalizeKhmerPhone(u.phone) === MASTER_ADMIN_PHONE ? { ...u, role: 'admin' as UserRole } : u);
+        return parsed.map(u => 
+          (normalizeKhmerPhone(u.phone || '') === MASTER_ADMIN_PHONE || u.email?.toLowerCase() === MASTER_ADMIN_EMAIL)
+            ? { ...u, role: 'admin' as UserRole }
+            : u
+        );
       }
     } catch (e) {
       console.error(e);
@@ -69,8 +80,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem(STORAGE_KEY_USER);
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (normalizeKhmerPhone(parsed.phone) === MASTER_ADMIN_PHONE) {
+        const parsed: UserProfile = JSON.parse(saved);
+        if (
+          normalizeKhmerPhone(parsed.phone || '') === MASTER_ADMIN_PHONE ||
+          parsed.email?.toLowerCase() === MASTER_ADMIN_EMAIL
+        ) {
           return { ...parsed, role: 'admin' as UserRole };
         }
         return parsed;
@@ -99,7 +113,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const unsubscribe = onSnapshot(usersCol, async (snapshot) => {
         setIsCloudConnected(true);
         if (snapshot.empty) {
-          // Initialize master admin in Firestore
           try {
             await setDoc(doc(db, 'users', MASTER_ADMIN_PHONE), INITIAL_ADMIN_USER);
           } catch (err) {
@@ -109,8 +122,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const loaded: UserProfile[] = [];
           snapshot.forEach(docSnap => {
             const data = docSnap.data() as UserProfile;
-            const norm = normalizeKhmerPhone(data.phone);
-            const isMaster = norm === MASTER_ADMIN_PHONE;
+            const isMaster = 
+              (data.phone && normalizeKhmerPhone(data.phone) === MASTER_ADMIN_PHONE) ||
+              (data.email && data.email.toLowerCase() === MASTER_ADMIN_EMAIL);
             loaded.push({
               ...data,
               uid: data.uid || docSnap.id,
@@ -121,7 +135,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           // Update current user if modified on server
           if (user) {
-            const currentOnServer = loaded.find(u => normalizeKhmerPhone(u.phone) === normalizeKhmerPhone(user.phone));
+            const currentOnServer = loaded.find(
+              u => u.uid === user.uid || (u.email && u.email.toLowerCase() === user.email?.toLowerCase()) || (u.phone && normalizeKhmerPhone(u.phone) === normalizeKhmerPhone(user.phone || ''))
+            );
             if (currentOnServer) {
               setUser(currentOnServer);
             }
@@ -136,7 +152,62 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.warn('Firestore users connection warning:', err);
     }
-  }, [user?.phone]);
+  }, [user?.phone, user?.email, user?.uid]);
+
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser: FirebaseUser | null) => {
+      if (fbUser) {
+        const isMaster = fbUser.email?.toLowerCase() === MASTER_ADMIN_EMAIL;
+        const userDocRef = doc(db, 'users', fbUser.uid);
+        
+        try {
+          const userSnap = await getDoc(userDocRef);
+          if (userSnap.exists()) {
+            const existingData = userSnap.data() as UserProfile;
+            const updatedProfile: UserProfile = {
+              ...existingData,
+              uid: fbUser.uid,
+              name: fbUser.displayName || existingData.name || 'Google User',
+              email: fbUser.email || existingData.email || '',
+              avatar: fbUser.photoURL || existingData.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUser.uid}`,
+              role: isMaster ? 'admin' : (existingData.role || 'user'),
+              loginProvider: 'google'
+            };
+            setUser(updatedProfile);
+          } else {
+            const newProfile: UserProfile = {
+              uid: fbUser.uid,
+              name: fbUser.displayName || 'Google User',
+              email: fbUser.email || '',
+              avatar: fbUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUser.uid}`,
+              role: isMaster ? 'admin' : 'user',
+              createdAt: new Date().toISOString(),
+              disabled: false,
+              loginProvider: 'google'
+            };
+            await setDoc(userDocRef, newProfile);
+            setUser(newProfile);
+          }
+        } catch (e) {
+          console.warn('Error fetching Firestore profile for Google User:', e);
+          const fallbackProfile: UserProfile = {
+            uid: fbUser.uid,
+            name: fbUser.displayName || 'Google User',
+            email: fbUser.email || '',
+            avatar: fbUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUser.uid}`,
+            role: isMaster ? 'admin' : 'user',
+            createdAt: new Date().toISOString(),
+            disabled: false,
+            loginProvider: 'google'
+          };
+          setUser(fallbackProfile);
+        }
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -177,6 +248,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGuestPromptMessage(null);
   };
 
+  // Google Authentication with Firebase OAuth
+  const loginWithGoogle = async (): Promise<{ success: boolean; message: string }> => {
+    setIsGoogleLoading(true);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const fbUser = result.user;
+      const isMaster = fbUser.email?.toLowerCase() === MASTER_ADMIN_EMAIL;
+
+      const profile: UserProfile = {
+        uid: fbUser.uid,
+        name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Google User',
+        email: fbUser.email || '',
+        avatar: fbUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUser.uid}`,
+        role: isMaster ? 'admin' : 'user',
+        createdAt: new Date().toISOString(),
+        disabled: false,
+        loginProvider: 'google'
+      };
+
+      try {
+        await setDoc(doc(db, 'users', fbUser.uid), profile, { merge: true });
+      } catch (err) {
+        console.warn('Could not sync Google user to Firestore:', err);
+      }
+
+      setUser(profile);
+      setAuthModalOpen(false);
+      setIsGoogleLoading(false);
+      return { 
+        success: true, 
+        message: `ចូលប្រើប្រាស់តាម Google Account (${profile.email}) ជោគជ័យ!` 
+      };
+    } catch (error: any) {
+      setIsGoogleLoading(false);
+      console.error('Google Sign In Error:', error);
+      
+      let errorMsg = 'ការ Login ជាមួយ Google មិនជោគជ័យទេ។ សូមព្យាយាមម្តងទៀត។';
+      if (error?.code === 'auth/popup-closed-by-user') {
+        errorMsg = 'ផ្ទាំង Google Login ត្រូវបានបិទ។';
+      } else if (error?.code === 'auth/cancelled-popup-request') {
+        errorMsg = 'ការស្នើសុំ Login ត្រូវបានលុបចោល។';
+      } else if (error?.code === 'auth/popup-blocked') {
+        errorMsg = 'Browser បានបិទផ្ទាំង Popup Google Login។ សូមបើកការអនុញ្ញាត Popups។';
+      }
+
+      return { success: false, message: errorMsg };
+    }
+  };
+
   const sendOtpForRegister = async (phoneInput: string, name?: string): Promise<{ success: boolean; message: string }> => {
     const val = validateKhmerPhone(phoneInput);
     if (!val.isValid) {
@@ -185,8 +305,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const normPhone = normalizeKhmerPhone(phoneInput);
 
-    // Strict validation: check duplicate phone number in cloud registered users
-    const existing = registeredUsers.find(u => normalizeKhmerPhone(u.phone) === normPhone);
+    const existing = registeredUsers.find(u => u.phone && normalizeKhmerPhone(u.phone) === normPhone);
     if (existing) {
       return {
         success: false,
@@ -194,7 +313,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    // Generate authentic 6 digit OTP
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     setGeneratedOtp(code);
     setPendingPhone(normPhone);
@@ -202,7 +320,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingMode('register');
     setOtpCountdown(60);
 
-    // Save OTP verification request in Firestore
     try {
       await setDoc(doc(db, 'otps', normPhone), {
         phone: normPhone,
@@ -228,9 +345,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const normPhone = normalizeKhmerPhone(phoneInput);
-    let existing = registeredUsers.find(u => normalizeKhmerPhone(u.phone) === normPhone);
+    let existing = registeredUsers.find(u => u.phone && normalizeKhmerPhone(u.phone) === normPhone);
 
-    // If master admin is logging in, ensure account exists
     if (normPhone === MASTER_ADMIN_PHONE && !existing) {
       existing = INITIAL_ADMIN_USER;
     }
@@ -255,7 +371,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingMode('login');
     setOtpCountdown(60);
 
-    // Save OTP to Firestore
     try {
       await setDoc(doc(db, 'otps', normPhone), {
         phone: normPhone,
@@ -293,7 +408,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${pendingPhone}`,
         role: isMasterAdmin ? 'admin' : 'user',
         createdAt: new Date().toISOString(),
-        disabled: false
+        disabled: false,
+        loginProvider: 'phone'
       };
 
       try {
@@ -302,14 +418,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.error('Error saving user to Firestore:', err);
       }
 
-      setRegisteredUsers(prev => [newUser, ...prev.filter(u => normalizeKhmerPhone(u.phone) !== pendingPhone)]);
+      setRegisteredUsers(prev => [newUser, ...prev.filter(u => normalizeKhmerPhone(u.phone || '') !== pendingPhone)]);
       setUser(newUser);
       setGeneratedOtp(null);
       setPendingPhone(null);
       setAuthModalOpen(false);
       return { success: true, message: 'ចុះឈ្មោះ និងចូលប្រើប្រាស់ជោគជ័យ!' };
     } else {
-      let existing = registeredUsers.find(u => normalizeKhmerPhone(u.phone) === pendingPhone);
+      let existing = registeredUsers.find(u => u.phone && normalizeKhmerPhone(u.phone) === pendingPhone);
       if (!existing && isMasterAdmin) {
         existing = INITIAL_ADMIN_USER;
       }
@@ -317,7 +433,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (existing) {
         const activeUser: UserProfile = {
           ...existing,
-          role: isMasterAdmin ? 'admin' : existing.role
+          role: isMasterAdmin ? 'admin' : existing.role,
+          loginProvider: 'phone'
         };
         setUser(activeUser);
         try {
@@ -340,7 +457,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsDemoAdmin = () => {
-    const admin = registeredUsers.find(u => normalizeKhmerPhone(u.phone) === MASTER_ADMIN_PHONE) || INITIAL_ADMIN_USER;
+    const admin = registeredUsers.find(u => normalizeKhmerPhone(u.phone || '') === MASTER_ADMIN_PHONE || u.email === MASTER_ADMIN_EMAIL) || INITIAL_ADMIN_USER;
     setUser(admin);
     setAuthModalOpen(false);
   };
@@ -353,7 +470,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthModalOpen(false);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await signOut(auth);
+    } catch (e) {
+      // ignore
+    }
     setUser(null);
   };
 
@@ -362,7 +484,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = { ...user, ...data };
     setUser(updated);
     try {
-      await updateDoc(doc(db, 'users', normalizeKhmerPhone(user.phone)), data);
+      const docKey = user.uid || normalizeKhmerPhone(user.phone || '');
+      await updateDoc(doc(db, 'users', docKey), data);
     } catch (err) {
       console.warn('Firestore profile update warning:', err);
     }
@@ -383,7 +506,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      await updateDoc(doc(db, 'users', normalizeKhmerPhone(target.phone)), {
+      const docKey = target.uid || (target.phone ? normalizeKhmerPhone(target.phone) : uid);
+      await updateDoc(doc(db, 'users', docKey), {
         disabled: newDisabled
       });
     } catch (e) {
@@ -405,6 +529,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sendOtpForRegister,
         sendOtpForLogin,
         verifyOtpAndComplete,
+        loginWithGoogle,
         loginAsGuest,
         loginAsDemoAdmin,
         loginAsDemoUser,
@@ -418,7 +543,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         guestPromptMessage,
         triggerGuestPrompt,
         dismissGuestPrompt,
-        isCloudConnected
+        isCloudConnected,
+        isGoogleLoading
       }}
     >
       {children}

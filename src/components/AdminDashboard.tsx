@@ -106,7 +106,9 @@ export const AdminDashboard: React.FC = () => {
   );
 
   const filteredUsers = registeredUsers.filter(u =>
-    u.phone.includes(userSearch) || u.name.toLowerCase().includes(userSearch.toLowerCase())
+    (u.phone && u.phone.includes(userSearch)) ||
+    (u.email && u.email.toLowerCase().includes(userSearch.toLowerCase())) ||
+    u.name.toLowerCase().includes(userSearch.toLowerCase())
   );
 
   const handleOpenAddMovie = () => {
@@ -508,10 +510,10 @@ export const AdminDashboard: React.FC = () => {
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
             <input
               type="text"
-              placeholder="Search phone number (+855)..."
+              placeholder="Search user, email or phone..."
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-red-500 font-mono"
+              className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-red-500"
             />
           </div>
 
@@ -520,7 +522,8 @@ export const AdminDashboard: React.FC = () => {
               <thead className="bg-black/40 text-gray-400 uppercase text-[10px] font-bold">
                 <tr>
                   <th className="p-3">User</th>
-                  <th className="p-3">Cambodian Phone</th>
+                  <th className="p-3">Email / Phone</th>
+                  <th className="p-3">Provider</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Registered At</th>
                   <th className="p-3">Purchases</th>
@@ -542,7 +545,24 @@ export const AdminDashboard: React.FC = () => {
                         />
                         <span className="font-bold text-white">{u.name}</span>
                       </td>
-                      <td className="p-3 font-mono text-red-400 font-bold">+855 {u.phone}</td>
+                      <td className="p-3 font-mono text-xs font-semibold">
+                        {u.email ? (
+                          <span className="text-blue-400 font-sans">{u.email}</span>
+                        ) : (
+                          <span className="text-red-400">+855 {u.phone}</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {u.loginProvider === 'google' || u.email ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-blue-950 text-blue-300 px-2 py-0.5 rounded border border-blue-800 font-semibold">
+                            Google
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-red-950 text-red-300 px-2 py-0.5 rounded border border-red-800 font-semibold">
+                            Phone SMS
+                          </span>
+                        )}
+                      </td>
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
