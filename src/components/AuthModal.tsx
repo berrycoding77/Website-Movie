@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { validateKhmerPhone } from '../lib/khmerPhoneValidator';
+import { GoogleAccountChooserModal } from './GoogleAccountChooserModal';
 
 export const AuthModal: React.FC = () => {
   const { 
@@ -33,6 +34,7 @@ export const AuthModal: React.FC = () => {
     isGoogleLoading
   } = useAuth();
 
+  const [showGoogleChooser, setShowGoogleChooser] = useState(false);
   const [emailInput, setEmailInput] = useState('');
   const [userNameInput, setUserNameInput] = useState('');
 
@@ -48,19 +50,11 @@ export const AuthModal: React.FC = () => {
 
   const phoneValidation = validateKhmerPhone(phoneInput);
 
-  // Google Sign-In button click
-  const handleGoogleBtnClick = async () => {
+  // Google Sign-In button click -> opens the Google Account Selector
+  const handleGoogleBtnClick = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
-    const res = await loginWithGoogle();
-    if (res.success) {
-      setSuccessMessage(res.message);
-      setTimeout(() => {
-        setAuthModalOpen(false);
-      }, 600);
-    } else {
-      setErrorMessage(res.message);
-    }
+    setShowGoogleChooser(true);
   };
 
   // Direct Email Login/Register for ANY email (Gmail, Hotmail, Yahoo, Custom...)
@@ -334,6 +328,15 @@ export const AuthModal: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Google Account Selector Dialog (Matches Google Identity Services UI) */}
+      <GoogleAccountChooserModal
+        isOpen={showGoogleChooser}
+        onClose={() => {
+          setShowGoogleChooser(false);
+          setAuthModalOpen(false);
+        }}
+      />
     </div>
   );
 };

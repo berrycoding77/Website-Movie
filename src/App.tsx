@@ -9,6 +9,7 @@ import { MovieDetailModal } from './components/MovieDetailModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { AuthModal } from './components/AuthModal';
 import { PurchaseModal } from './components/PurchaseModal';
+import { GoogleOneTapPrompt } from './components/GoogleOneTapPrompt';
 
 const AppContent: React.FC = () => {
   const [currentView, setCurrentView] = useState<'home' | 'profile' | 'admin'>('home');
@@ -58,6 +59,7 @@ const AppContent: React.FC = () => {
 
       <AuthModal />
       <PurchaseModal />
+      <GoogleOneTapPrompt />
     </div>
   );
 };
