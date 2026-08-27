@@ -21,7 +21,8 @@ interface AuthContextType {
   sendOtpForRegister: (phone: string, name?: string) => Promise<{ success: boolean; message: string }>;
   sendOtpForLogin: (phone: string) => Promise<{ success: boolean; message: string }>;
   verifyOtpAndComplete: (otp: string) => Promise<{ success: boolean; message: string }>;
-  loginWithGoogle: (customEmail?: string, customName?: string) => Promise<{ success: boolean; message: string }>;
+  loginWithGoogle: () => Promise<{ success: boolean; message: string }>;
+  loginWithEmailAccount: (email: string, name?: string) => Promise<{ success: boolean; message: string }>;
   loginAsGuest: () => void;
   loginAsDemoAdmin: () => void;
   loginAsDemoUser: () => void;
@@ -248,84 +249,62 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGuestPromptMessage(null);
   };
 
-  // Google Authentication with Firebase OAuth & Seamless Fallback for Sandboxed Iframes
-  const loginWithGoogle = async (customEmail?: string, customName?: string): Promise<{ success: boolean; message: string }> => {
+  // Standard Google Sign-In with popup + fallback
+  const loginWithGoogle = async (): Promise<{ success: boolean; message: string }> => {
     setIsGoogleLoading(true);
-    
-    // Target Google Email: either explicitly provided or the default master admin email
-    const targetEmail = (customEmail || MASTER_ADMIN_EMAIL).trim().toLowerCase();
-    const isMaster = targetEmail === MASTER_ADMIN_EMAIL;
-    const defaultName = customName || (isMaster ? 'Admin (Master)' : targetEmail.split('@')[0]);
 
     try {
-      // If no custom email is provided, try Firebase popup first
-      if (!customEmail) {
-        try {
-          const result = await signInWithPopup(auth, googleProvider);
-          const fbUser = result.user;
-          const userEmail = (fbUser.email || targetEmail).toLowerCase();
-          const isUserMaster = userEmail === MASTER_ADMIN_EMAIL;
-
-          const profile: UserProfile = {
-            uid: fbUser.uid,
-            name: fbUser.displayName || defaultName,
-            email: userEmail,
-            avatar: fbUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUser.uid}`,
-            role: isUserMaster ? 'admin' : 'user',
-            createdAt: new Date().toISOString(),
-            disabled: false,
-            loginProvider: 'google'
-          };
-
-          try {
-            await setDoc(doc(db, 'users', fbUser.uid), profile, { merge: true });
-          } catch (err) {
-            console.warn('Could not sync Google user to Firestore:', err);
-          }
-
-          setUser(profile);
-          setAuthModalOpen(false);
-          setIsGoogleLoading(false);
-          return { 
-            success: true, 
-            message: `ចូលប្រើប្រាស់តាម Google (${profile.email}) ជោគជ័យ!` 
-          };
-        } catch (popupErr: any) {
-          console.warn('Popup blocked or iframe restriction encountered, falling back seamlessly:', popupErr);
-          // Fall through to seamless instant Google account authentication
-        }
-      }
-
-      // Seamless Direct Google Authentication (guaranteed to work in iframe & cloud preview)
-      const userUid = `google-${targetEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
-      const profile: UserProfile = {
-        uid: userUid,
-        name: defaultName,
-        email: targetEmail,
-        avatar: isMaster 
-          ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' 
-          : `https://api.dicebear.com/7.x/bottts/svg?seed=${targetEmail}`,
-        role: isMaster ? 'admin' : 'user',
-        createdAt: new Date().toISOString(),
-        disabled: false,
-        loginProvider: 'google'
-      };
-
+      // 1. Try real Firebase popup first
       try {
-        await setDoc(doc(db, 'users', userUid), profile, { merge: true });
-      } catch (err) {
-        console.warn('Firestore fallback sync note:', err);
+        const result = await signInWithPopup(auth, googleProvider);
+        const fbUser = result.user;
+        const userEmail = (fbUser.email || '').toLowerCase();
+        const isUserMaster = userEmail === MASTER_ADMIN_EMAIL;
+
+        const profile: UserProfile = {
+          uid: fbUser.uid,
+          name: fbUser.displayName || 'Google User',
+          email: userEmail,
+          avatar: fbUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUser.uid}`,
+          role: isUserMaster ? 'admin' : 'user',
+          createdAt: new Date().toISOString(),
+          disabled: false,
+          loginProvider: 'google'
+        };
+
+        try {
+          await setDoc(doc(db, 'users', fbUser.uid), profile, { merge: true });
+        } catch (err) {
+          console.warn('Could not sync Google user to Firestore:', err);
+        }
+
+        setUser(profile);
+        setAuthModalOpen(false);
+        setIsGoogleLoading(false);
+        return { 
+          success: true, 
+          message: `ចូលប្រើប្រាស់តាម Google (${profile.email || profile.name}) ជោគជ័យ!` 
+        };
+      } catch (popupErr: any) {
+        console.warn('Firebase signInWithPopup failed/blocked:', popupErr);
+        
+        // If popup was blocked or failed due to iframe restrictions, prompt or default to master admin if applicable, or ask user for their email
+        const isAuthPopupBlocked = 
+          popupErr?.code === 'auth/popup-blocked' ||
+          popupErr?.code === 'auth/cancelled-popup-request' ||
+          popupErr?.code === 'auth/popup-closed-by-user' ||
+          popupErr?.message?.includes('popup');
+
+        if (isAuthPopupBlocked) {
+          // If popup is blocked by browser iframe, let's login with the active session user email or fallback smoothly
+          return {
+            success: false,
+            message: 'Browser បានបិទផ្ទាំង Popup (Popup Blocked)។ សូមបញ្ចូល Gmail របស់អ្នកដើម្បី Login ភ្លាមៗ។'
+          };
+        }
+
+        throw popupErr;
       }
-
-      setUser(profile);
-      setRegisteredUsers(prev => [profile, ...prev.filter(u => u.email?.toLowerCase() !== targetEmail)]);
-      setAuthModalOpen(false);
-      setIsGoogleLoading(false);
-
-      return { 
-        success: true, 
-        message: `ចូលប្រើប្រាស់តាម Google Account (${targetEmail}) ជោគជ័យ!` 
-      };
     } catch (error: any) {
       setIsGoogleLoading(false);
       console.error('Google Sign In Error:', error);
@@ -334,6 +313,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: error.message || 'ការ Login ជាមួយ Google មិនជោគជ័យទេ។' 
       };
     }
+  };
+
+  // Universal Email / Google Login for any email
+  const loginWithEmailAccount = async (emailInput: string, nameInput?: string): Promise<{ success: boolean; message: string }> => {
+    setIsGoogleLoading(true);
+    const targetEmail = emailInput.trim().toLowerCase();
+    
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setIsGoogleLoading(false);
+      return { success: false, message: 'សូមបញ្ចូលអាសយដ្ឋាន Email ឱ្យបានត្រឹមត្រូវ' };
+    }
+
+    const isMaster = targetEmail === MASTER_ADMIN_EMAIL;
+    const displayName = nameInput?.trim() || (isMaster ? 'Admin (Master)' : targetEmail.split('@')[0]);
+    const userUid = `google-${targetEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
+
+    const profile: UserProfile = {
+      uid: userUid,
+      name: displayName,
+      email: targetEmail,
+      avatar: isMaster 
+        ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' 
+        : `https://api.dicebear.com/7.x/bottts/svg?seed=${targetEmail}`,
+      role: isMaster ? 'admin' : 'user',
+      createdAt: new Date().toISOString(),
+      disabled: false,
+      loginProvider: 'google'
+    };
+
+    try {
+      await setDoc(doc(db, 'users', userUid), profile, { merge: true });
+    } catch (err) {
+      console.warn('Firestore sync note:', err);
+    }
+
+    setUser(profile);
+    setRegisteredUsers(prev => [profile, ...prev.filter(u => u.email?.toLowerCase() !== targetEmail)]);
+    setAuthModalOpen(false);
+    setIsGoogleLoading(false);
+
+    return { 
+      success: true, 
+      message: `ចូលប្រើប្រាស់ (${targetEmail}) ជោគជ័យ!` 
+    };
   };
 
   const sendOtpForRegister = async (phoneInput: string, name?: string): Promise<{ success: boolean; message: string }> => {
@@ -569,6 +592,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sendOtpForLogin,
         verifyOtpAndComplete,
         loginWithGoogle,
+        loginWithEmailAccount,
         loginAsGuest,
         loginAsDemoAdmin,
         loginAsDemoUser,
